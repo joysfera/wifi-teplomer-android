@@ -45,6 +45,13 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
     private static final ExecutorService executorService = Executors.newSingleThreadExecutor();
     private static final String[] INT_UNITS = {"ppm", "ppb", "imp", "dBm", "s", "\u00B0"};
 
+    private static final String KEY_LAST_SUCCESS = "last_success";
+
+    // time (System.currentTimeMillis) of the last successful data download for given widget, 0 = never
+    public static long getLastSuccess(Context context, int appWidgetId) {
+        return context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0).getLong(KEY_LAST_SUCCESS, 0);
+    }
+
     public static String getWidgetPrefsName(int appWidgetId) { return "TeplotyPrefs_" + appWidgetId; }
 
     public AppWidgetViewsFactory(Context ctxt, Intent intent) {
@@ -309,17 +316,20 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         }
         List<String> selectedSensors = SelectSensorActivity.loadSelectedSensors(context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0));
         String jsonResult = performHttpRequestWithRetry(url);
-        if (jsonResult != null) {
-            processJsonData(jsonResult, selectedSensors);
+        if (jsonResult != null && processJsonData(jsonResult, selectedSensors)) {
+            context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0).edit()
+                .putLong(KEY_LAST_SUCCESS, System.currentTimeMillis()).apply();
+            WidgetProvider.refreshHeader(context, appWidgetId);
         } else {
             instanceData.put(appWidgetId, createErrorList(context.getString(R.string.error)));
         }
     }
 
-    private void processJsonData(String json, List<String> selectedSensors) {
+    // returns true if the JSON was parsed successfully
+    private boolean processJsonData(String json, List<String> selectedSensors) {
         if (json.isEmpty()) {
             instanceData.put(appWidgetId, new ArrayList<>());
-            return;
+            return false;
         }
 
         ArrayList<JSONObject> list = new ArrayList<>();
@@ -357,9 +367,11 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
             }
             instanceData.put(appWidgetId, currentData);
             Log.d(TAG, "freshly downloaded data for ID = " + appWidgetId);
+            return true;
         } catch (JSONException e) {
             instanceData.put(appWidgetId, new ArrayList<>());
             Log.e(TAG, "decode JSON exception: " + e.getMessage());
+            return false;
         }
     }
 

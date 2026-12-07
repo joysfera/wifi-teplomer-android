@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.text.format.DateUtils;
 import android.util.Log;
 import android.widget.RemoteViews;
 
@@ -77,8 +78,27 @@ public class WidgetProvider extends AppWidgetProvider {
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
                 PendingIntent.FLAG_IMMUTABLE));
 
-        widget.setTextViewText(R.id.last_update,
-            context.getString(R.string.values_at) + new SimpleDateFormat(" HH:mm").format(new Date()));
+        widget.setTextViewText(R.id.last_update, formatHeader(context, appWidgetId));
+    }
+
+    static int widgetLayout(Context context) {
+        return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? R.layout.widget_night : R.layout.widget;
+    }
+
+    // header shows when the displayed data was actually downloaded, not when an update was requested
+    private static String formatHeader(Context context, int appWidgetId) {
+        long ts = AppWidgetViewsFactory.getLastSuccess(context, appWidgetId);
+        if (ts <= 0) return context.getString(R.string.app_name);
+        boolean today = DateUtils.isToday(ts);
+        return context.getString(R.string.values_at) + new SimpleDateFormat(today ? " HH:mm" : " d.M. HH:mm").format(new Date(ts));
+    }
+
+    // called by AppWidgetViewsFactory after fresh data was downloaded (also when the launcher itself asked for the data)
+    static void refreshHeader(Context context, int appWidgetId) {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return;
+        RemoteViews partial = new RemoteViews(context.getPackageName(), widgetLayout(context));
+        partial.setTextViewText(R.id.last_update, formatHeader(context, appWidgetId));
+        AppWidgetManager.getInstance(context).partiallyUpdateAppWidget(appWidgetId, partial);
     }
 
     @Override
@@ -191,7 +211,7 @@ public class WidgetProvider extends AppWidgetProvider {
     }
 
     private void updateListOfWidgets(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        int wid = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? R.layout.widget_night : R.layout.widget;
+        int wid = widgetLayout(context);
         Log.d("WidgetProvider", "updateListOfWidgets(" + Arrays.toString(appWidgetIds) +")");
         for (int appWidgetId : appWidgetIds) {
             RemoteViews widget = new RemoteViews(context.getPackageName(), wid);
