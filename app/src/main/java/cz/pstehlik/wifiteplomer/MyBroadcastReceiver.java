@@ -9,7 +9,6 @@ import android.util.Log;
 public class MyBroadcastReceiver extends BroadcastReceiver {
 
     private static MyBroadcastReceiver inst;
-    private boolean skipScreenOn = false;
 
     public static void registerScreenReceiver(Context context) {
         if (inst == null) {
@@ -45,16 +44,14 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
         if (action == null) return;
         if (action.equals(Intent.ACTION_SCREEN_OFF)) {
             Log.d("MyBroadcastReceiver", "ACTION_SCREEN_OFF");
-            skipScreenOn = false;
         } else if (action.equals(Intent.ACTION_SCREEN_ON)) {
+            // start downloading already on the lock screen so the data is ready when the home screen appears
             Log.d("MyBroadcastReceiver", "ACTION_SCREEN_ON");
-            if (!skipScreenOn) {
-                WidgetProvider.requestWidgetUpdate(context);
-            }
+            WidgetProvider.requestAutoUpdate(context);
         } else if (action.equals(Intent.ACTION_USER_PRESENT)) {
+            // skipped by WidgetProvider if the SCREEN_ON download succeeded
             Log.d("MyBroadcastReceiver", "ACTION_USER_PRESENT");
-            WidgetProvider.requestWidgetUpdate(context);
-            skipScreenOn = true;
+            WidgetProvider.requestAutoUpdate(context);
         }
     }
 }

@@ -84,6 +84,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
             if (d.id.isEmpty()) {
                 row.setViewVisibility(R.id.switchIcon, View.GONE);
                 row.setViewVisibility(android.R.id.text2, View.GONE);
+                row.setViewVisibility(R.id.trendArrow, View.GONE);
             } else {
                 String valStr = d.value.toString();
                 String onStr = context.getString(R.string.value_on);

@@ -44,17 +44,33 @@ public class WidgetProvider extends AppWidgetProvider {
         Log.d("WidgetProvider", "updates cancelled");
     }
 
+    // automatic update requests (alarm, screen events) carry this extra and may be skipped if the data is fresh
+    private static final String EXTRA_AUTO = "cz.pstehlik.wifiteplomer.AUTO";
+    private static final long FRESH_ENOUGH_MS = 30 * 1000;   // skip auto update of a widget downloaded this recently
+    private static final long MIN_AUTO_GAP_MS = 5 * 1000;    // skip auto update requested this soon after the previous one
+    private static long lastAutoUpdate = 0;                  // SystemClock.elapsedRealtime() of the last auto update
+
+    // update all widgets now (used after changing settings), never skipped
     public static void requestWidgetUpdate(Context context) {
         Intent in = new Intent(context, WidgetProvider.class);
         in.setAction(UPDATE_LIST);
         context.sendBroadcast(in);
     }
 
+    // update all widgets unless their data is fresh (used on screen on / unlock)
+    public static void requestAutoUpdate(Context context) {
+        Intent in = new Intent(context, WidgetProvider.class);
+        in.setAction(UPDATE_LIST);
+        in.putExtra(EXTRA_AUTO, true);
+        context.sendBroadcast(in);
+    }
+
     private static PendingIntent myUpdateIntentAll(Context context) {
         Intent in = new Intent(context, WidgetProvider.class);
         in.setAction(UPDATE_LIST);
+        in.putExtra(EXTRA_AUTO, true);
         Log.d("WidgetProvider", String.format("myUpdateIntentAll generated to refresh ALL widgets"));
-        return PendingIntent.getBroadcast(context, 0, in, PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(context, 0, in, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     public static void setWidgetIntents(Context context, RemoteViews widget, int appWidgetId) {
@@ -136,11 +152,13 @@ public class WidgetProvider extends AppWidgetProvider {
         final String action = (intent != null ? intent.getAction() : null);
         if (UPDATE_LIST.equals(action)) {
             int appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
-            Log.d("WidgetProvider", "onReceive(UPDATE_LIST, " + appWidgetId +")");
+            boolean auto = intent.getBooleanExtra(EXTRA_AUTO, false);
+            Log.d("WidgetProvider", "onReceive(UPDATE_LIST, " + appWidgetId + (auto ? ", auto)" : ")"));
             scheduleNextUpdate(context); // keep the alarm chain going even while the screen is off
             if (isScreenOn(context)) {
                 MyBroadcastReceiver.registerScreenReceiver(context);
-                updateWidget(context, appWidgetId);
+                if (auto) autoUpdateWidgets(context);
+                else updateWidget(context, appWidgetId);
             }
             else {
                 Log.d("WidgetProvider", "Screen is OFF so no updating necessary");
@@ -223,6 +241,32 @@ public class WidgetProvider extends AppWidgetProvider {
             appWidgetManager.updateAppWidget(appWidgetId, widget);
         }
     }
+    // On unlock the overdue alarm, SCREEN_ON and USER_PRESENT all arrive within a few seconds. Update only widgets
+    // that weren't downloaded successfully just now, so a later request still retries a download that failed
+    // (e.g. because WiFi wasn't reconnected yet), but successful data isn't downloaded two or three times.
+    private void autoUpdateWidgets(Context context) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastAutoUpdate < MIN_AUTO_GAP_MS) {
+            Log.d("WidgetProvider", "auto update skipped, previous one was just now");
+            return;
+        }
+        AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
+        long wallNow = System.currentTimeMillis();
+        java.util.ArrayList<Integer> stale = new java.util.ArrayList<>();
+        for (int id : appWidgetManager.getAppWidgetIds(new ComponentName(context, WidgetProvider.class))) {
+            long age = wallNow - AppWidgetViewsFactory.getLastSuccess(context, id);
+            if (age < 0 || age >= FRESH_ENOUGH_MS) stale.add(id);
+        }
+        if (stale.isEmpty()) {
+            Log.d("WidgetProvider", "auto update skipped, all widgets are fresh");
+            return;
+        }
+        lastAutoUpdate = now;
+        int[] ids = new int[stale.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = stale.get(i);
+        updateWidgets(context, appWidgetManager, ids);
+    }
+
     private void updateWidget(Context context, int appWidgetId) {
         AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
         int[] appWidgetIds;
@@ -234,6 +278,10 @@ public class WidgetProvider extends AppWidgetProvider {
             appWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget);
         }
         Log.d("WidgetProvider", "updateWidget(" + appWidgetId + ")");
+        updateWidgets(context, appWidgetManager, appWidgetIds);
+    }
+
+    private void updateWidgets(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         // full update first (it re-sets the remote adapter), only then tell the launcher to reload the list,
         // otherwise the full update may make the launcher drop the pending data-changed notification
         updateListOfWidgets(context, appWidgetManager, appWidgetIds);

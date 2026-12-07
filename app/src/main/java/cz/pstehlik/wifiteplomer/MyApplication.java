@@ -12,6 +12,15 @@ import androidx.annotation.NonNull;
 public class MyApplication extends Application {
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        // the screen receiver is registered dynamically, so it dies with the process: re-register it whenever
+        // the process starts for any reason (alarm, launcher binding the widget service, activity...)
+        int[] ids = AppWidgetManager.getInstance(this).getAppWidgetIds(new ComponentName(this, WidgetProvider.class));
+        if (ids.length > 0) MyBroadcastReceiver.registerScreenReceiver(this);
+    }
+
+    @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
 
