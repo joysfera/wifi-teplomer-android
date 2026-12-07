@@ -24,20 +24,24 @@ import java.util.Date;
 public class WidgetProvider extends AppWidgetProvider {
     public static final String UPDATE_LIST = "UPDATE_LIST";
 
-    public static void turnAlarmOnOff(Context context, boolean turnOn) {
+    private static final long UPDATE_INTERVAL_MS = 3 * 60 * 1000;
+
+    // One-shot alarm, re-armed after every UPDATE_LIST (whether the screen is on or off), so exactly one is always pending.
+    // ELAPSED_REALTIME (non-wakeup) never wakes the phone: if it comes due while the phone sleeps, it is delivered
+    // right when the phone wakes up (screen on). Unlike the dynamically registered screen receiver, the alarm survives
+    // death of the app process and is not delayed for cached apps (Android 14+), so it reliably refreshes the widget after unlock.
+    public static void scheduleNextUpdate(Context context) {
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) return;
-        PendingIntent pendingIntent = myUpdateIntentAll(context);
-        Log.d("WidgetProvider", "turnAlarmOnOff(" + turnOn + ")");
+        alarmManager.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + UPDATE_INTERVAL_MS, myUpdateIntentAll(context));
+        Log.d("WidgetProvider", "next update scheduled");
+    }
 
-        if (turnOn) {
-            long interval = 3 * 60 * 1000;
-            alarmManager.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + interval, interval, pendingIntent);
-            Log.d("WidgetProvider", "Alarm set");
-        } else {
-            alarmManager.cancel(pendingIntent);
-            Log.d("WidgetProvider", "Alarm disabled");
-        }
+    public static void cancelUpdates(Context context) {
+        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarmManager == null) return;
+        alarmManager.cancel(myUpdateIntentAll(context));
+        Log.d("WidgetProvider", "updates cancelled");
     }
 
     public static void requestWidgetUpdate(Context context) {
@@ -107,7 +111,7 @@ public class WidgetProvider extends AppWidgetProvider {
         Log.d("WidgetProvider", "onEnabled() => first widget instance added!");
 /*
         // Enable timer and register screen receiver ONLY when the first widget is enabled
-        turnAlarmOnOff(context, true);
+        scheduleNextUpdate(context);
         MyBroadcastReceiver.registerScreenReceiver(context);
  */
     }
@@ -117,7 +121,7 @@ public class WidgetProvider extends AppWidgetProvider {
 
         Log.d("WidgetProvider", "onUpdate(" + appWidgetIds.length + ") => widget added?");
         // this used to be in onEnabled() but that was not called everytime, unfortunately
-        turnAlarmOnOff(context, true); // enable timer only if screen is on
+        scheduleNextUpdate(context);
         MyBroadcastReceiver.registerScreenReceiver(context);
         // end of what used to be in onEnabled()
         updateListOfWidgets(context, appWidgetManager, appWidgetIds);
@@ -133,8 +137,8 @@ public class WidgetProvider extends AppWidgetProvider {
         if (UPDATE_LIST.equals(action)) {
             int appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
             Log.d("WidgetProvider", "onReceive(UPDATE_LIST, " + appWidgetId +")");
+            scheduleNextUpdate(context); // keep the alarm chain going even while the screen is off
             if (isScreenOn(context)) {
-                turnAlarmOnOff(context, true);
                 MyBroadcastReceiver.registerScreenReceiver(context);
                 updateWidget(context, appWidgetId);
             }
@@ -200,7 +204,7 @@ public class WidgetProvider extends AppWidgetProvider {
 
         if (remainingWidgetIds.length == 0) {
             Log.d("WidgetProvider", "Turning off alarm because this was the last instance");
-            turnAlarmOnOff(context, false);
+            cancelUpdates(context);
             MyBroadcastReceiver.unregisterScreenReceiver(context);
         }
     }
@@ -230,7 +234,9 @@ public class WidgetProvider extends AppWidgetProvider {
             appWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget);
         }
         Log.d("WidgetProvider", "updateWidget(" + appWidgetId + ")");
-        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.temperatures);
+        // full update first (it re-sets the remote adapter), only then tell the launcher to reload the list,
+        // otherwise the full update may make the launcher drop the pending data-changed notification
         updateListOfWidgets(context, appWidgetManager, appWidgetIds);
+        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.temperatures);
     }
 }

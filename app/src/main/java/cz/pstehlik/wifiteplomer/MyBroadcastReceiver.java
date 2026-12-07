@@ -49,12 +49,10 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
         } else if (action.equals(Intent.ACTION_SCREEN_ON)) {
             Log.d("MyBroadcastReceiver", "ACTION_SCREEN_ON");
             if (!skipScreenOn) {
-                WidgetProvider.turnAlarmOnOff(context, true);
                 WidgetProvider.requestWidgetUpdate(context);
             }
         } else if (action.equals(Intent.ACTION_USER_PRESENT)) {
             Log.d("MyBroadcastReceiver", "ACTION_USER_PRESENT");
-            WidgetProvider.turnAlarmOnOff(context, true);
             WidgetProvider.requestWidgetUpdate(context);
             skipScreenOn = true;
         }
