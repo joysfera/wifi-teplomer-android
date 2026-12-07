@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
@@ -16,6 +17,8 @@ import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
+
+import androidx.annotation.RequiresApi;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -66,14 +69,17 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         // Use instance-specific data
         ArrayList<DataEntry> currentData = instanceData.get(appWidgetId);
         if (currentData == null) currentData = new ArrayList<>();
+        return buildRow(context, appWidgetId, (position >= 0 && position < currentData.size()) ? currentData.get(position) : null);
+    }
 
+    // one row of the widget's list; d == null gives an empty row
+    private static RemoteViews buildRow(Context context, int appWidgetId, DataEntry d) {
         int wid = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? R.layout.row_night : R.layout.row;
 
         RemoteViews row = new RemoteViews(context.getPackageName(), wid);
 
-        if (position >= 0 && position < currentData.size()) {
-            DataEntry d = currentData.get(position);
-            final int fontsize = (teplotyPrefs != null) ? teplotyPrefs.getInt("fontsize", -1) : -1;
+        if (d != null) {
+            final int fontsize = context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0).getInt("fontsize", -1);
             if (fontsize >= 0) {
                 float size = Math.round(14 * getFontScale(fontsize));
                 row.setTextViewTextSize(android.R.id.text1, TypedValue.COMPLEX_UNIT_SP, size);
@@ -93,7 +99,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                     row.setViewVisibility(R.id.switchIcon, View.VISIBLE);
                     row.setViewVisibility(android.R.id.text2, View.GONE);
                     row.setImageViewResource(R.id.switchIcon, getSwitchIcon(d.id, valStr.equals(onStr)));
-                    if (fontsize >= 0) {
+                    if (fontsize >= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { // setViewLayoutHeight() is API 31+
                         int iconSize = Math.round(16 * getFontScale(fontsize));
                         row.setBoolean(R.id.switchIcon, "setAdjustViewBounds", true);
                         row.setViewLayoutHeight(R.id.switchIcon, iconSize, TypedValue.COMPLEX_UNIT_DIP);
@@ -120,6 +126,23 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         row.setOnClickFillInIntent(android.R.id.text1, i);
 
         return row;
+    }
+
+    // Android 12+: all rows of the widget, to be put directly into the widget's RemoteViews
+    @RequiresApi(Build.VERSION_CODES.S)
+    static RemoteViews.RemoteCollectionItems buildItems(Context context, int appWidgetId, List<DataEntry> entries) {
+        RemoteViews.RemoteCollectionItems.Builder b = new RemoteViews.RemoteCollectionItems.Builder()
+            .setHasStableIds(false)
+            .setViewTypeCount(2); // row and row_night, so switching dark mode doesn't need a new adapter
+        for (int i = 0; i < entries.size(); i++) {
+            b.addItem(i, buildRow(context, appWidgetId, entries.get(i)));
+        }
+        return b.build();
+    }
+
+    // rows from the last download, kept in memory (null if none yet in this process)
+    static List<DataEntry> getCachedEntries(int appWidgetId) {
+        return instanceData.get(appWidgetId);
     }
 
     public interface TempDataCallback {
@@ -244,7 +267,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         return currentData.size();
     }
 
-    private DataEntry getDataEntry(String node, JSONObject sensor) {
+    private static DataEntry getDataEntry(Context context, SharedPreferences teplotyPrefs, String node, JSONObject sensor) {
         try {
             String id = sensor.getString("i");
             String name = sensor.getString("n");
@@ -306,32 +329,41 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         return list;
     }
 
-    // this method uses intentionally synchronous HTTP downloading so that the widget doesn't start updating before fresh data is finished fetching
-    // widget updating happens in a background thread by design anyway so Android is OK with this being synchronous
+    // Android 6-11: the launcher calls onDataSetChanged() and then reads the rows via getCount()/getViewAt()
     private void getTemperatures() {
-        String url = getTeplotyInfoUrl("data2.php", context, appWidgetId);
-        Log.d(TAG, "Sync URL = " + url);
-        if (url.isEmpty()) {
-            instanceData.put(appWidgetId, createErrorList(context.getString(R.string.no_credentials)));
-            return;
-        }
-        List<String> selectedSensors = SelectSensorActivity.loadSelectedSensors(context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0));
-        String jsonResult = performHttpRequestWithRetry(url);
-        if (jsonResult != null && processJsonData(jsonResult, selectedSensors)) {
-            context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0).edit()
-                .putLong(KEY_LAST_SUCCESS, System.currentTimeMillis()).apply();
+        long before = getLastSuccess(context, appWidgetId);
+        loadEntries(context, appWidgetId);
+        if (getLastSuccess(context, appWidgetId) != before)
             WidgetProvider.refreshHeader(context, appWidgetId);
-        } else {
-            instanceData.put(appWidgetId, createErrorList(context.getString(R.string.error)));
-        }
     }
 
-    // returns true if the JSON was parsed successfully
-    private boolean processJsonData(String json, List<String> selectedSensors) {
-        if (json.isEmpty()) {
-            instanceData.put(appWidgetId, new ArrayList<>());
-            return false;
+    // Downloads and parses the data of one widget, synchronously (call it from a background thread only).
+    // Returns the rows to display (an error row on failure), keeps them in memory and records the time of success.
+    static ArrayList<DataEntry> loadEntries(Context context, int appWidgetId) {
+        String url = getTeplotyInfoUrl("data2.php", context, appWidgetId);
+        Log.d(TAG, "Sync URL = " + url);
+        ArrayList<DataEntry> entries;
+        if (url.isEmpty()) {
+            entries = createErrorList(context.getString(R.string.no_credentials));
+        } else {
+            SharedPreferences prefs = context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0);
+            String jsonResult = performHttpRequestWithRetry(url);
+            entries = (jsonResult != null) ? processJsonData(context, prefs, jsonResult, SelectSensorActivity.loadSelectedSensors(prefs)) : null;
+            if (entries != null) {
+                prefs.edit().putLong(KEY_LAST_SUCCESS, System.currentTimeMillis()).apply();
+                Log.d(TAG, "freshly downloaded data for ID = " + appWidgetId);
+            } else {
+                entries = createErrorList(context.getString(R.string.error));
+            }
         }
+        instanceData.put(appWidgetId, entries);
+        return entries;
+    }
+
+    // returns the parsed rows, or null if the JSON is not valid
+    // synchronized: widgets may be updated in parallel threads and computeTrend() reads and writes shared preferences
+    private static synchronized ArrayList<DataEntry> processJsonData(Context context, SharedPreferences prefs, String json, List<String> selectedSensors) {
+        if (json.isEmpty()) return null;
 
         ArrayList<JSONObject> list = new ArrayList<>();
         ArrayList<DataEntry> currentData = new ArrayList<>();
@@ -348,14 +380,14 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                 }
 
                 for (int position = 0; position < list.size(); position++) {
-                    DataEntry x = getDataEntry(node, list.get(position));
+                    DataEntry x = getDataEntry(context, prefs, node, list.get(position));
                     if (!selectedSensors.isEmpty() && !selectedSensors.contains(x.id)) continue;     // skip sensor if it's not selected
                     SpannableStringBuilder s = new SpannableStringBuilder();
                     s.append(x.value);
                     // merge multiple sensors of the same name on one line
                     int pos = position + 1;
                     while (pos < list.size()) {
-                        DataEntry y = getDataEntry(node, list.get(pos));
+                        DataEntry y = getDataEntry(context, prefs, node, list.get(pos));
                         if (x.name.equals(y.name)) {
                             s.append(' ');
                             s.append(y.value);
@@ -366,13 +398,10 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                     currentData.add(new DataEntry(node, x.id, x.name, SpannableString.valueOf(s), x.unit, x.trend));
                 }
             }
-            instanceData.put(appWidgetId, currentData);
-            Log.d(TAG, "freshly downloaded data for ID = " + appWidgetId);
-            return true;
+            return currentData;
         } catch (JSONException e) {
-            instanceData.put(appWidgetId, new ArrayList<>());
             Log.e(TAG, "decode JSON exception: " + e.getMessage());
-            return false;
+            return null;
         }
     }
 
@@ -434,7 +463,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         return String.format(fmt, value, unit);
     }
 
-    private static class DataEntry {
+    static class DataEntry {
         public String node;
         public String id;
         public String name;

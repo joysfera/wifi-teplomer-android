@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -17,9 +18,14 @@ import android.text.format.DateUtils;
 import android.util.Log;
 import android.widget.RemoteViews;
 
+import androidx.annotation.RequiresApi;
+
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class WidgetProvider extends AppWidgetProvider {
     public static final String UPDATE_LIST = "UPDATE_LIST";
@@ -73,12 +79,18 @@ public class WidgetProvider extends AppWidgetProvider {
         return PendingIntent.getBroadcast(context, 0, in, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    public static void setWidgetIntents(Context context, RemoteViews widget, int appWidgetId) {
-        Intent svcIntent = new Intent(context, WidgetService.class);
-        svcIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        svcIntent.setData(Uri.parse(svcIntent.toUri(Intent.URI_INTENT_SCHEME)));
-        widget.setRemoteAdapter(R.id.temperatures, svcIntent);
+    // background threads for downloading on Android 12+ (each update gets its own thread, so a slow download
+    // doesn't delay the next request beyond the broadcast time limit)
+    private static final ExecutorService executor = Executors.newCachedThreadPool();
 
+    // widget RemoteViews with the header and all click handlers, but without the list contents
+    private static RemoteViews buildWidget(Context context, int appWidgetId) {
+        RemoteViews widget = new RemoteViews(context.getPackageName(), widgetLayout(context));
+        setWidgetIntents(context, widget, appWidgetId);
+        return widget;
+    }
+
+    private static void setWidgetIntents(Context context, RemoteViews widget, int appWidgetId) {
         Intent clickIntent = new Intent(context, WidgetProvider.class).setAction("SABAKA_KLIK");
         clickIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         widget.setPendingIntentTemplate(R.id.temperatures,
@@ -113,7 +125,7 @@ public class WidgetProvider extends AppWidgetProvider {
         return context.getString(R.string.values_at) + new SimpleDateFormat(today ? " HH:mm" : " d.M. HH:mm").format(new Date(ts));
     }
 
-    // called by AppWidgetViewsFactory after fresh data was downloaded (also when the launcher itself asked for the data)
+    // Android 6-11 only: called by AppWidgetViewsFactory after fresh data was downloaded (also when the launcher itself asked for the data)
     static void refreshHeader(Context context, int appWidgetId) {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return;
         RemoteViews partial = new RemoteViews(context.getPackageName(), widgetLayout(context));
@@ -140,7 +152,18 @@ public class WidgetProvider extends AppWidgetProvider {
         scheduleNextUpdate(context);
         MyBroadcastReceiver.registerScreenReceiver(context);
         // end of what used to be in onEnabled()
-        updateListOfWidgets(context, appWidgetManager, appWidgetIds);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // rebuild from the rows in memory when possible (e.g. dark mode switched), download only the rest
+            java.util.ArrayList<Integer> toDownload = new java.util.ArrayList<>();
+            for (int id : appWidgetIds) {
+                List<AppWidgetViewsFactory.DataEntry> cached = AppWidgetViewsFactory.getCachedEntries(id);
+                if (cached != null) appWidgetManager.updateAppWidget(id, buildWidgetWithItems(context, id, cached));
+                else toDownload.add(id);
+            }
+            if (!toDownload.isEmpty()) downloadAndUpdate(context, appWidgetManager, toIntArray(toDownload));
+        } else {
+            legacyUpdate(context, appWidgetManager, appWidgetIds);
+        }
 
         super.onUpdate(context, appWidgetManager, appWidgetIds);
     }
@@ -232,14 +255,54 @@ public class WidgetProvider extends AppWidgetProvider {
         return (mgr != null) && mgr.isInteractive();
     }
 
-    private void updateListOfWidgets(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        int wid = widgetLayout(context);
-        Log.d("WidgetProvider", "updateListOfWidgets(" + Arrays.toString(appWidgetIds) +")");
+    // Android 6-11: the list contents come from WidgetService, which the launcher binds and reads
+    @SuppressWarnings("deprecation")
+    private void legacyUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        Log.d("WidgetProvider", "legacyUpdate(" + Arrays.toString(appWidgetIds) +")");
         for (int appWidgetId : appWidgetIds) {
-            RemoteViews widget = new RemoteViews(context.getPackageName(), wid);
-            setWidgetIntents(context, widget, appWidgetId);
+            RemoteViews widget = buildWidget(context, appWidgetId);
+            Intent svcIntent = new Intent(context, WidgetService.class);
+            svcIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+            svcIntent.setData(Uri.parse(svcIntent.toUri(Intent.URI_INTENT_SCHEME)));
+            widget.setRemoteAdapter(R.id.temperatures, svcIntent);
             appWidgetManager.updateAppWidget(appWidgetId, widget);
         }
+    }
+
+    // Android 12+: the rows are put directly into the widget's RemoteViews together with the header, in one update.
+    // (Android 15+ would otherwise read WidgetService itself inside this process and re-send older RemoteViews,
+    // overwriting a newer header; setRemoteAdapter(Intent) and notifyAppWidgetViewDataChanged() are deprecated.)
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static RemoteViews buildWidgetWithItems(Context context, int appWidgetId, List<AppWidgetViewsFactory.DataEntry> entries) {
+        RemoteViews widget = buildWidget(context, appWidgetId);
+        widget.setRemoteAdapter(R.id.temperatures, AppWidgetViewsFactory.buildItems(context, appWidgetId, entries));
+        return widget;
+    }
+
+    // Android 12+: download in a background thread, keeping the broadcast alive (goAsync) until the widgets are updated
+    @RequiresApi(Build.VERSION_CODES.S)
+    private void downloadAndUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        Log.d("WidgetProvider", "downloadAndUpdate(" + Arrays.toString(appWidgetIds) +")");
+        final Context appContext = context.getApplicationContext();
+        final PendingResult pendingResult = goAsync();
+        executor.execute(() -> {
+            try {
+                for (int id : appWidgetIds) {
+                    List<AppWidgetViewsFactory.DataEntry> entries = AppWidgetViewsFactory.loadEntries(appContext, id);
+                    appWidgetManager.updateAppWidget(id, buildWidgetWithItems(appContext, id, entries));
+                }
+            } catch (Exception e) {
+                Log.e("WidgetProvider", "widget update failed", e);
+            } finally {
+                if (pendingResult != null) pendingResult.finish();
+            }
+        });
+    }
+
+    private static int[] toIntArray(List<Integer> list) {
+        int[] a = new int[list.size()];
+        for (int i = 0; i < a.length; i++) a[i] = list.get(i);
+        return a;
     }
     // On unlock the overdue alarm, SCREEN_ON and USER_PRESENT all arrive within a few seconds. Update only widgets
     // that weren't downloaded successfully just now, so a later request still retries a download that failed
@@ -262,9 +325,7 @@ public class WidgetProvider extends AppWidgetProvider {
             return;
         }
         lastAutoUpdate = now;
-        int[] ids = new int[stale.size()];
-        for (int i = 0; i < ids.length; i++) ids[i] = stale.get(i);
-        updateWidgets(context, appWidgetManager, ids);
+        updateWidgets(context, appWidgetManager, toIntArray(stale));
     }
 
     private void updateWidget(Context context, int appWidgetId) {
@@ -281,10 +342,15 @@ public class WidgetProvider extends AppWidgetProvider {
         updateWidgets(context, appWidgetManager, appWidgetIds);
     }
 
+    @SuppressWarnings("deprecation")
     private void updateWidgets(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        // full update first (it re-sets the remote adapter), only then tell the launcher to reload the list,
-        // otherwise the full update may make the launcher drop the pending data-changed notification
-        updateListOfWidgets(context, appWidgetManager, appWidgetIds);
-        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.temperatures);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            downloadAndUpdate(context, appWidgetManager, appWidgetIds);
+        } else {
+            // full update first (it re-sets the remote adapter), only then tell the launcher to reload the list,
+            // otherwise the full update may make the launcher drop the pending data-changed notification
+            legacyUpdate(context, appWidgetManager, appWidgetIds);
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.temperatures);
+        }
     }
 }
