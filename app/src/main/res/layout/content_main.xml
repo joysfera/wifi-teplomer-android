@@ -10,6 +10,79 @@
     tools:context="cz.pstehlik.wifiteplomer.MainActivity"
     tools:showIn="@layout/activity_main">
 
+    <!-- first-run screen, shown until a login is set -->
+    <ScrollView
+        android:id="@+id/no_credentials"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingVertical="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/welcome"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/configure_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/setup_login" />
+
+            <Button
+                android:id="@+id/demo_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/try_demo" />
+
+            <Button
+                android:id="@+id/help_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/title_activity_help" />
+
+            <Button
+                android:id="@+id/shop_btn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/eshop" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- shown above the sensors while signed in to the demo account -->
+    <LinearLayout
+        android:id="@+id/demo_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/demo_data"
+            android:textStyle="italic" />
+
+        <Button
+            android:id="@+id/own_login_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/own_login" />
+    </LinearLayout>
+
     <ProgressBar
         android:id="@+id/loading"
         android:layout_width="wrap_content"
@@ -17,26 +90,6 @@
         android:layout_gravity="center"
         android:layout_marginTop="32dp"
         android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/no_credentials"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/no_cred_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textSize="18sp" />
-
-        <Button
-            android:id="@+id/configure_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
-    </LinearLayout>
 
     <ScrollView
         android:id="@+id/scroll"

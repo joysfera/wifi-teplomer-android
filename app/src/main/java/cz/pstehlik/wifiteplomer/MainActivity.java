@@ -16,7 +16,6 @@ import android.util.TypedValue;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -40,10 +39,12 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
     private static final String SHARED_PREFS = "TeplotyPrefs";
+    static final String DEMO_LOGIN = "demo";   // public account with an empty password
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout sensorContainer;
     private View noCredentials;
+    private View demoBar;
     private ScrollView scroll;
     private ProgressBar loading;
     private ProgressBar refreshProgress;
@@ -79,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
 
         sensorContainer = findViewById(R.id.sensor_container);
         noCredentials = findViewById(R.id.no_credentials);
+        demoBar = findViewById(R.id.demo_bar);
         scroll = findViewById(R.id.scroll);
         loading = findViewById(R.id.loading);
         refreshProgress = findViewById(R.id.refresh_progress);
@@ -87,8 +89,12 @@ public class MainActivity extends AppCompatActivity {
             refreshData();
         });
 
-        Button cfgBtn = findViewById(R.id.configure_btn);
-        cfgBtn.setOnClickListener(v -> startActivity(new Intent(this, LoginActivity.class)));
+        findViewById(R.id.configure_btn).setOnClickListener(v -> startActivity(new Intent(this, LoginActivity.class)));
+        findViewById(R.id.demo_btn).setOnClickListener(v -> startDemo());
+        findViewById(R.id.help_btn).setOnClickListener(v -> startActivity(new Intent(this, HelpActivity.class)));
+        findViewById(R.id.shop_btn).setOnClickListener(v -> HelpActivity.openUrl(this, HelpActivity.SHOP_URL));
+        findViewById(R.id.own_login_btn).setOnClickListener(v ->
+            startActivity(new Intent(this, LoginActivity.class).putExtra(LoginActivity.EXTRA_NEW_LOGIN, true)));
 
         migrateCredentials();
     }
@@ -105,7 +111,24 @@ public class MainActivity extends AppCompatActivity {
             startActivity(new Intent(this, LoginActivity.class));
             return true;
         }
+        if (item.getItemId() == R.id.action_help) {
+            startActivity(new Intent(this, HelpActivity.class));
+            return true;
+        }
+        if (item.getItemId() == R.id.action_shop) {
+            HelpActivity.openUrl(this, HelpActivity.SHOP_URL);
+            return true;
+        }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void startDemo() {
+        getSharedPreferences(SHARED_PREFS, 0).edit()
+            .putString("login", DEMO_LOGIN)
+            .putString("pwd", "")
+            .apply();
+        WidgetProvider.requestWidgetUpdate(this);
+        showContent();
     }
 
     private void migrateCredentials() {
@@ -128,7 +151,14 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        hasCredentials = !getSharedPreferences(SHARED_PREFS, 0).getString("login", "").isEmpty();
+        showContent();
+    }
+
+    // sensors if a login is set, first-run screen otherwise
+    private void showContent() {
+        String login = getSharedPreferences(SHARED_PREFS, 0).getString("login", "");
+        hasCredentials = !login.isEmpty();
+        demoBar.setVisibility(DEMO_LOGIN.equals(login) ? View.VISIBLE : View.GONE);
         if (hasCredentials) {
             noCredentials.setVisibility(View.GONE);
             scroll.setVisibility(View.VISIBLE);
@@ -141,8 +171,6 @@ public class MainActivity extends AppCompatActivity {
             noCredentials.setVisibility(View.VISIBLE);
             scroll.setVisibility(View.GONE);
             refreshProgress.setVisibility(View.GONE);
-            ((TextView) findViewById(R.id.no_cred_text)).setText(R.string.no_credentials);
-            ((Button) findViewById(R.id.configure_btn)).setText(R.string.setup_login);
         }
     }
 

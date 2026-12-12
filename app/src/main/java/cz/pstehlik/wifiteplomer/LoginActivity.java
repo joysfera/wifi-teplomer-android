@@ -29,6 +29,8 @@ import static cz.pstehlik.wifiteplomer.AppWidgetViewsFactory.getWidgetPrefsName;
  * A setup screen that configures login/password.
  */
 public class LoginActivity extends AppCompatActivity {
+    static final String EXTRA_NEW_LOGIN = "new_login";   // start with empty login and password (leaving the demo)
+
 
     // UI references.
     private EditText mLoginView;
@@ -72,8 +74,10 @@ public class LoginActivity extends AppCompatActivity {
             teplotyPrefs = getSharedPreferences("TeplotyPrefs", 0);
         }
         Log.d("LoginActivity", String.format("Loading for id %d, prefs = %s", appWidgetId, teplotyPrefs));
-        mLoginView.setText(teplotyPrefs.getString("login", ""));
-        mPasswordView.setText(teplotyPrefs.getString("pwd", ""));
+        if (!intent.getBooleanExtra(EXTRA_NEW_LOGIN, false)) {
+            mLoginView.setText(teplotyPrefs.getString("login", ""));
+            mPasswordView.setText(teplotyPrefs.getString("pwd", ""));
+        }
         mFontSize.setProgress(teplotyPrefs.getInt("fontsize", 0));
 
         mShowTrend = findViewById(R.id.show_trend);
@@ -182,6 +186,9 @@ public class LoginActivity extends AppCompatActivity {
             final boolean o_showTrend = teplotyPrefs.getBoolean("show_trend", true);
             boolean finish = true;
             final boolean showTrend = mShowTrend.isChecked();
+            // sensors selected in the demo don't exist in user's own account, the filter would hide everything
+            if (MainActivity.DEMO_LOGIN.equals(o_login) && !o_login.equals(login))
+                teplotyPrefs.edit().remove("selected_sensors").apply();
             if (!o_login.equals(login) || !o_pwd.equals(password) || o_fontsize != fontsize || o_showTrend != showTrend) {
                 teplotyPrefs.edit()
                     .putString("login", login)

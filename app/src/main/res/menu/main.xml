@@ -6,4 +6,12 @@
         android:icon="@drawable/settings_32px"
         android:title="@string/setup_login"
         app:showAsAction="always" />
+    <item
+        android:id="@+id/action_help"
+        android:title="@string/title_activity_help"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_shop"
+        android:title="@string/eshop"
+        app:showAsAction="never" />
 </menu>

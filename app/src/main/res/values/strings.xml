@@ -23,4 +23,25 @@
     <string name="no_credentials">Teploty.info not configured</string>
     <string name="show_all_sensors">All sensors</string>
     <string name="show_trend">Show trend arrows</string>
+
+    <!-- First-run screen, demo and help -->
+    <string name="welcome">See the current values from your WiFi Thermometer sensors, such as temperature, humidity or CO₂, in this app and in a widget on your home screen.</string>
+    <string name="try_demo">Try the demo</string>
+    <string name="title_activity_help">How it works</string>
+    <string name="eshop">E-shop</string>
+    <string name="demo_data">Demo data</string>
+    <string name="own_login">Use my account</string>
+    <string name="help_about_title">What is this app for?</string>
+    <string name="help_about">WiFi Thermometer is a device that measures temperature, humidity, air pressure, CO₂ and more, and stores the values at Teploty.info. This app shows the current values from all your sensors.\n\nNo thermometer yet? Try the demo on the main page, or have a look at our e-shop.</string>
+    <string name="help_start_title">Getting started</string>
+    <string name="help_start">1. Open the settings with the gear icon.\n2. Enter your Teploty.info name and password and tap Save.\n3. To see only some of the sensors, tap Select Sensors in the settings.</string>
+    <string name="help_widget_title">Widget on the home screen</string>
+    <string name="help_widget">1. Touch and hold an empty spot on the home screen and choose Widgets.\n2. Find WiFi Thermometer and drag the widget to the home screen.\n3. Touch and hold the widget to change its size.\n\nThe widget uses the login from the app. Use the buttons in its header to refresh it or to open its own settings. You can add several widgets, each with different sensors, font size or even login.</string>
+    <string name="add_widget">Add widget</string>
+    <string name="help_values_title">Reading the values</string>
+    <string name="help_values">• Tap a value to see its graph.\n• Bold red means the value is too high, bold blue too low. You set the limits at Teploty.info.\n• The arrows ↗ → ↘ show whether the value is rising, steady or falling.\n• The app refreshes every minute, the widget about every 3 minutes while the screen is on.</string>
+    <string name="help_trouble_title">The widget stopped refreshing?</string>
+    <string name="help_trouble">Some phones stop apps running in the background to save battery. Turn off battery optimization for WiFi Thermometer in the Android settings.</string>
+    <string name="help_more_title">More information</string>
+    <string name="open_web">Teploty.info website</string>
 </resources>

@@ -23,4 +23,25 @@
     <string name="no_credentials">Teploty.info není nastaveno</string>
     <string name="show_all_sensors">Všechna čidla</string>
     <string name="show_trend">Zobrazovat šipky trendu</string>
+
+    <!-- First-run screen, demo and help -->
+    <string name="welcome">Aktuální hodnoty z čidel vašeho WiFi Teploměru, například teplota, vlhkost nebo CO₂, v této aplikaci i ve widgetu na ploše telefonu.</string>
+    <string name="try_demo">Vyzkoušet ukázku</string>
+    <string name="title_activity_help">Jak to funguje</string>
+    <string name="eshop">E-shop</string>
+    <string name="demo_data">Ukázková data</string>
+    <string name="own_login">Použít můj účet</string>
+    <string name="help_about_title">K čemu aplikace slouží?</string>
+    <string name="help_about">WiFi Teploměr je zařízení, které měří teplotu, vlhkost, tlak vzduchu, CO₂ a další veličiny a ukládá je na Teploty.info. Tato aplikace zobrazuje aktuální hodnoty ze všech vašich čidel.\n\nJeště teploměr nemáte? Vyzkoušejte ukázku na hlavní stránce nebo se podívejte do našeho e-shopu.</string>
+    <string name="help_start_title">Jak začít</string>
+    <string name="help_start">1. Ozubeným kolečkem otevřete nastavení.\n2. Zadejte jméno a heslo k Teploty.info a klepněte na Uložit.\n3. Chcete-li zobrazit jen některá čidla, klepněte v nastavení na Vybrat čidla.</string>
+    <string name="help_widget_title">Widget na ploše</string>
+    <string name="help_widget">1. Podržte prst na prázdném místě plochy a zvolte Widgety.\n2. Najděte WiFi Teploměr a přetáhněte widget na plochu.\n3. Podržením prstu na widgetu můžete změnit jeho velikost.\n\nWidget používá přihlášení z aplikace. Tlačítky v jeho záhlaví ho obnovíte nebo otevřete jeho vlastní nastavení. Widgetů můžete mít několik, každý s jinými čidly, velikostí písma nebo i jiným přihlášením.</string>
+    <string name="add_widget">Přidat widget</string>
+    <string name="help_values_title">Co znamenají hodnoty</string>
+    <string name="help_values">• Klepnutím na hodnotu zobrazíte její graf.\n• Tučná červená znamená příliš vysokou hodnotu, tučná modrá příliš nízkou. Meze se nastavují na Teploty.info.\n• Šipky ↗ → ↘ ukazují, zda hodnota roste, je stálá, nebo klesá.\n• Aplikace se obnovuje každou minutu, widget asi každé 3 minuty, když je zapnutý displej.</string>
+    <string name="help_trouble_title">Widget se přestal obnovovat?</string>
+    <string name="help_trouble">Některé telefony kvůli úspoře baterie ukončují aplikace na pozadí. Vypněte v nastavení Androidu optimalizaci baterie pro WiFi Teploměr.</string>
+    <string name="help_more_title">Další informace</string>
+    <string name="open_web">Web Teploty.info</string>
 </resources>

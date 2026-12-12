@@ -27,7 +27,7 @@ The user interface is in English and Czech.
 - Choice of the sensors to show. "All sensors" resets the choice.
 
 ## Try it out
-To try it, sign in with login `demo` and an empty password.
+To try it, tap "Try the demo" on the first screen, or sign in with login `demo` and an empty password.
 
 ## How the widget refreshes
 The widget refreshes itself:
@@ -49,6 +49,7 @@ Open the project in Android Studio and run it. It's a single module (`app`) writ
 |------|---------|
 | `MainActivity` | the app's main screen |
 | `LoginActivity` | settings: login, font size, trend arrows |
+| `HelpActivity` | help page: what the app is for, how to add the widget |
 | `SelectSensorActivity`, `TreeAdapter`, `TreeItem` | sensor selection |
 | `WidgetProvider` | widget lifecycle, refresh alarm, click handling |
 | `WidgetService`, `AppWidgetViewsFactory` | downloading the data and building the widget's rows |
