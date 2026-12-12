@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -206,7 +207,7 @@ public class MainActivity extends AppCompatActivity {
                 TextView hdr = new TextView(this);
                 hdr.setText(node);
                 if (textSize > 0) hdr.setTextSize(textSize);
-                hdr.setTypeface(null, 1);
+                hdr.setTypeface(null, Typeface.BOLD);
                 hdr.setPadding(8, 24, 8, 4);
                 sensorContainer.addView(hdr);
 
@@ -271,7 +272,7 @@ public class MainActivity extends AppCompatActivity {
                     if (textSize > 0) valTv.setTextSize(textSize);
                     if (range != 0) {
                         valTv.setTextColor(range > 0 ? 0xFFFF0000 : 0xFF0000FF);
-                        valTv.setTypeface(null, 1);
+                        valTv.setTypeface(null, Typeface.BOLD);
                     }
                     valTv.setOnClickListener(graphClick);
 
