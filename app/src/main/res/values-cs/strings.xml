@@ -21,6 +21,9 @@
     <string name="saved">Uloženo</string>
     <string name="error">Chyba</string>
     <string name="no_credentials">Teploty.info není nastaveno</string>
+    <string name="error_timeout">server neodpovídá</string>
+    <string name="error_no_connection">bez připojení</string>
+    <string name="error_bad_data">neplatná data</string>
     <string name="show_all_sensors">Všechna čidla</string>
     <string name="show_trend">Zobrazovat šipky trendu</string>
 

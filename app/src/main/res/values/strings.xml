@@ -21,6 +21,9 @@
     <string name="saved">Saved</string>
     <string name="error">Error</string>
     <string name="no_credentials">Teploty.info not configured</string>
+    <string name="error_timeout">server not responding</string>
+    <string name="error_no_connection">no connection</string>
+    <string name="error_bad_data">invalid data</string>
     <string name="show_all_sensors">All sensors</string>
     <string name="show_trend">Show trend arrows</string>
 

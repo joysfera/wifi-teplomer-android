@@ -45,6 +45,8 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
     private final int appWidgetId;
     private final SharedPreferences teplotyPrefs;
     private static final java.util.Map<Integer, ArrayList<DataEntry>> instanceData = new java.util.concurrent.ConcurrentHashMap<>();
+    // widgets whose rows in instanceData are an error message, not data: these must be downloaded again, never reused
+    private static final java.util.Set<Integer> failedIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final ExecutorService executorService = Executors.newSingleThreadExecutor();
     private static final String[] INT_UNITS = {"ppm", "ppb", "imp", "dBm", "s", "\u00B0"};
 
@@ -140,8 +142,9 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         return b.build();
     }
 
-    // rows from the last download, kept in memory (null if none yet in this process)
+    // rows from the last successful download, kept in memory (null if none yet in this process or the last download failed)
     static List<DataEntry> getCachedEntries(int appWidgetId) {
+        if (failedIds.contains(appWidgetId)) return null;
         return instanceData.get(appWidgetId);
     }
 
@@ -159,7 +162,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
             return;
         }
         executorService.execute(() -> {
-            String result = performHttpRequest(url);
+            String result = performHttpRequest(url, null);
             if (result != null) {
                 callback.onResult(result);
             } else {
@@ -168,15 +171,16 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         });
     }
 
-    // HTTP request with retry logic for post-wakeup scenarios
-    private static String performHttpRequestWithRetry(String url) {
+    // HTTP request with retry logic for post-wakeup scenarios; on failure error gets the reason of the last attempt
+    private static String performHttpRequestWithRetry(String url, StringBuilder error) {
         int maxRetries = 3;
         int retryDelay = 1000; // 1 second
 
         for (int attempt = 1; attempt <= maxRetries; attempt++) {
             Log.d(TAG, "HTTP request attempt " + attempt + "/" + maxRetries);
 
-            String result = performHttpRequest(url);
+            if (error != null) error.setLength(0);
+            String result = performHttpRequest(url, error);
             if (result != null) {
                 return result;
             }
@@ -193,11 +197,12 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
             }
         }
 
-        Log.w(TAG, "All HTTP request attempts failed");
+        Log.w(TAG, "All HTTP request attempts failed: " + error);
         return null;
     }
 
-    private static String performHttpRequest(String url) {
+    // returns the response body, or null on failure with its reason appended to error (if not null)
+    private static String performHttpRequest(String url, StringBuilder error) {
         HttpsURLConnection urlConnection = null;
         StringBuilder json = new StringBuilder();
         try {
@@ -215,8 +220,11 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                 }
                 return json.toString();
             }
+            Log.e(TAG, "HTTP status " + status);
+            if (error != null) error.append("HTTP ").append(status);
         } catch (IOException e) {
-            Log.e(TAG, "HTTP request exception: " + e.getMessage());
+            Log.e(TAG, "HTTP request exception: " + e);
+            if (error != null) error.append(e.getClass().getSimpleName());
         } finally {
             if (urlConnection != null) {
                 urlConnection.disconnect();
@@ -268,6 +276,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
     }
 
     private static DataEntry getDataEntry(Context context, SharedPreferences teplotyPrefs, String node, JSONObject sensor) {
+        // a sensor with a missing or non-numeric value (e.g. offline) is skipped instead of failing the whole widget
         try {
             String id = sensor.getString("i");
             String name = sensor.getString("n");
@@ -292,9 +301,9 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                 return new DataEntry(node, id, name, SpannableString.valueOf(ssb), unit, arrow);
             }
         } catch (JSONException e) {
-            Log.e(TAG, "decode JSON exception: " + e.getMessage());
+            Log.e(TAG, "decode JSON exception: " + e.getMessage() + " in " + sensor);
         }
-        return new DataEntry();
+        return null;
     }
 
     @Override
@@ -343,21 +352,47 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
         String url = getTeplotyInfoUrl("data2.php", context, appWidgetId);
         Log.d(TAG, "Sync URL = " + url);
         ArrayList<DataEntry> entries;
+        boolean ok = false;
         if (url.isEmpty()) {
             entries = createErrorList(context.getString(R.string.no_credentials));
         } else {
             SharedPreferences prefs = context.getSharedPreferences(getWidgetPrefsName(appWidgetId), 0);
-            String jsonResult = performHttpRequestWithRetry(url);
-            entries = (jsonResult != null) ? processJsonData(context, prefs, jsonResult, SelectSensorActivity.loadSelectedSensors(prefs)) : null;
+            StringBuilder reason = new StringBuilder();
+            String jsonResult = performHttpRequestWithRetry(url, reason);
+            entries = null;
+            if (jsonResult != null) {
+                try {
+                    entries = processJsonData(context, prefs, jsonResult, SelectSensorActivity.loadSelectedSensors(prefs));
+                } catch (RuntimeException e) {
+                    // unexpected data must still end up as an error row, not as a widget stuck on its previous contents
+                    Log.e(TAG, "processing data failed", e);
+                }
+                if (entries == null) reason.append(context.getString(R.string.error_bad_data));
+            }
             if (entries != null) {
+                ok = true;
                 prefs.edit().putLong(KEY_LAST_SUCCESS, System.currentTimeMillis()).apply();
                 Log.d(TAG, "freshly downloaded data for ID = " + appWidgetId);
             } else {
-                entries = createErrorList(context.getString(R.string.error));
+                entries = createErrorList(context.getString(R.string.error) + ": " + describeError(context, reason.toString()));
             }
         }
+        if (ok) failedIds.remove(appWidgetId);
+        else failedIds.add(appWidgetId);
         instanceData.put(appWidgetId, entries);
         return entries;
+    }
+
+    // the technical reason from performHttpRequest() in words where it's a common one
+    private static String describeError(Context context, String reason) {
+        switch (reason) {
+            case "SocketTimeoutException": return context.getString(R.string.error_timeout);
+            case "UnknownHostException":
+            case "ConnectException":
+            case "NoRouteToHostException": return context.getString(R.string.error_no_connection);
+            case "": return "?";
+            default: return reason;
+        }
     }
 
     // returns the parsed rows, or null if the JSON is not valid
@@ -381,6 +416,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
 
                 for (int position = 0; position < list.size(); position++) {
                     DataEntry x = getDataEntry(context, prefs, node, list.get(position));
+                    if (x == null) continue;
                     if (!selectedSensors.isEmpty() && !selectedSensors.contains(x.id)) continue;     // skip sensor if it's not selected
                     SpannableStringBuilder s = new SpannableStringBuilder();
                     s.append(x.value);
@@ -388,7 +424,7 @@ public class AppWidgetViewsFactory implements RemoteViewsService.RemoteViewsFact
                     int pos = position + 1;
                     while (pos < list.size()) {
                         DataEntry y = getDataEntry(context, prefs, node, list.get(pos));
-                        if (x.name.equals(y.name)) {
+                        if (y != null && x.name.equals(y.name)) {
                             s.append(' ');
                             s.append(y.value);
                             list.remove(pos);
